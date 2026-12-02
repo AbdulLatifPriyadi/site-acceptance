@@ -2094,6 +2094,7 @@ Remark = ${remark}`;
   let planRows = new Map();
   let planRowOrder = [];
   let planDirty = false;      // true after any cell edit, cleared on save / date switch (after confirm)
+  let planDirtyRows = new Set();  // rosterIds the local user actually modified — keeps one user's save from reverting another user's edits on the same row
   // Plan sort state. Default sort by subcon.
   let _planSortKey = 'subcon';
   let _planSortDir = 'asc';   // 'asc' | 'desc'
@@ -5896,6 +5897,7 @@ Remark = ${remark}`;
         return; // user cancelled — keep plan view
       }
       planDirty = false;
+      planDirtyRows.clear();
       _applySaveButtonState();
     }
     const wasPlan = (dashView === 'plan');
@@ -5949,6 +5951,7 @@ Remark = ${remark}`;
             planCurrentDate = active;
             planPendingDate = '';
             planDirty = false;
+            planDirtyRows.clear();
             _applySaveButtonState();
             setPlanStatus('');
             if (di) di.value = active;
@@ -6369,6 +6372,7 @@ Remark = ${remark}`;
       planCurrentDate = active;
       planPendingDate = '';
       planDirty = false;
+      planDirtyRows.clear();
       _applySaveButtonState();
       setPlanStatus('');
       const di = document.getElementById('planDateInput');
@@ -6487,9 +6491,21 @@ Remark = ${remark}`;
         saved = [];
       }
       const merged = _mergeSavedRows(effectiveRoster(), Array.isArray(saved) ? saved : []);
-      planRows = merged.rows;
+      const serverRows = merged.rows;
       planRowOrder = merged.order;
-      planDirty = false;
+      // Preserve local edits on rows the user actually touched so a background
+      // re-render (roster fetch, sort, result refresh) never reverts them to
+      // stale server values. Untouched rows take the latest server state, so one
+      // user's save can't clobber another's edits on the same row.
+      if (planDirtyRows.size > 0) {
+        for (const rid of planDirtyRows) {
+          const local = planRows.get(rid);
+          if (local) serverRows.set(rid, local);
+        }
+      } else {
+        planDirty = false;
+      }
+      planRows = serverRows;
       _applySaveButtonState();
       setPlanStatus('');
       clearPlanSelection();
@@ -6661,6 +6677,7 @@ Remark = ${remark}`;
               row[colKey] = input.value;
               td.setAttribute('data-val', input.value);
               _applyPlanCellStyle(input, colKey, input.value);
+              planDirtyRows.add(rowId);
               wrote = true;
             }
           }
@@ -6713,6 +6730,7 @@ Remark = ${remark}`;
             const rowId = String(td.dataset.row || '');
             const row = planRows.get(rowId);
             if (row) {
+              planDirtyRows.add(rowId);
               row[colKey] = '';
               td.setAttribute('data-val', '');
               _applyPlanCellStyle(input, td.dataset.col === 'result' ? 'result' : colKey, '');
@@ -6973,6 +6991,7 @@ function _applyPlanCellStyle(el, col, val){
     const val = String(el.value || '');
     row[col] = val;
     planDirty = true;
+    planDirtyRows.add(rowId);
     _applySaveButtonState();
     // Mirror into the parent <td>'s data-val so Ctrl+C copies the latest value
     const td = el.closest('td');
@@ -7363,9 +7382,12 @@ function _applyPlanCellStyle(el, col, val){
             if (!byAccountLc[lc]) byAccountLc[lc] = r;
           }
         });
-        // Local edits win for visible rows; untouched rows keep server values.
+        // Local edits win only for rows the user actually touched; untouched rows
+        // keep the latest server values so one user's save never reverts another
+        // user's edits on the same row.
         for (const local of planRows.values()) {
           const rid = String(local.rosterId || '').trim();
+          if (!planDirtyRows.has(rid)) continue;
           const acct = String(local.account == null ? '' : local.account).trim();
           if (rid) byId[rid] = local;
           if (acct) byAccountLc[acct.toLowerCase()] = local;
@@ -7416,6 +7438,7 @@ function _applyPlanCellStyle(el, col, val){
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const saveJson = await res.json().catch(function(){ return {}; });
       planDirty = false;
+      planDirtyRows.clear();
       _applySaveButtonState();
 
       // Report what actually persisted, so a partial save is visible.
@@ -7542,6 +7565,7 @@ function _applyPlanCellStyle(el, col, val){
     if (dateInput) dateInput.value = newDate;
     try { localStorage.setItem('planDate', newDate); } catch(e) {}
     planDirty = false;
+    planDirtyRows.clear();
     _applySaveButtonState();
     setPlanStatus('');
     renderPlanView();
@@ -8230,6 +8254,7 @@ function _applyPlanCellStyle(el, col, val){
     // Clear the plan dirty flag — the plan table is re-rendered from the
     // server on the next open, so there are no unsaved edits left to warn about.
     planDirty = false;
+    planDirtyRows.clear();
     planPendingDate = '';
     _applySaveButtonState();
     document.body.classList.remove('dashboard-mode');
