@@ -7295,27 +7295,26 @@ function _applyPlanCellStyle(el, col, val){
           if (rid) byId[rid] = local;
           if (acct) byAccountLc[acct.toLowerCase()] = local;
         }
-        rowsToSend = roster.map(function(r){
+        rowsToSend = [];
+        roster.forEach(function(r){
           const rid = String(r.id || '').trim();
           const acct = String(r.account == null ? '' : r.account).trim();
           const src = (rid && byId[rid]) || (acct ? byAccountLc[acct.toLowerCase()] : null);
           if (src) {
+            // Only rows the user actually touched are sent; non-dirty rows keep
+            // their server values untouched, so one user's save never reverts
+            // another user's edits on the same row.
             // Always carry the current rosterId so the server can key on it.
-            return Object.assign({}, src, { rosterId: rid, account: acct || src.account });
+            rowsToSend.push(Object.assign({}, src, { rosterId: rid, account: acct || src.account }));
           }
-          return {
-            rosterId: rid,
-            account: acct, subcon: r.subcon, teamType: r.teamType,
-            resourceRemark: r.resourceRemark,
-            duId: '', siteName: '', activityRemark: '', dailyPlanActivity: '', result: ''
-          };
         });
       } else {
-        // Surge user: send the local planRows as-is (full effective roster in roster order).
+        // Surge user: send only the rows the local user actually touched. Untouched
+        // rows keep their server values so concurrent saves don't clobber each other.
         rowsToSend = [];
         for (const rid of planRowOrder) {
           const local = planRows.get(rid);
-          if (local) rowsToSend.push(local);
+          if (local && planDirtyRows.has(rid)) rowsToSend.push(local);
         }
       }
 
