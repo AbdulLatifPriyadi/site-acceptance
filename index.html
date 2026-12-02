@@ -974,8 +974,6 @@
         <button id="planSetActiveBtn"
           title="Broadcast the picked date to all subcont viewers"
           style="padding:4px 9px;border:1px solid #f0b429;border-radius:6px;background:#f0b429;color:#1c2530;font-size:11.5px;cursor:pointer;font-weight:600;display:none;">SET</button>
-        <button id="planCopyLastBtn"
-          style="padding:5px 9px;border:1px solid #2f6bc4;border-radius:6px;background:#1f6feb;color:#fff;font-size:11.5px;cursor:pointer;font-weight:600;">Copy from last date</button>
         <button id="planExportBtn"
           title="Export the saved plan for this date to Excel (.xlsx)"
           style="padding:5px 9px;border:1px solid #4caf7d;border-radius:6px;background:#1a7f4b;color:#fff;font-size:11.5px;cursor:pointer;font-weight:600;">Export to Excel</button>
@@ -7450,74 +7448,6 @@ function _applyPlanCellStyle(el, col, val){
     _applySaveButtonState();
     setPlanStatus('');
     renderPlanView();
-  });
-
-  document.getElementById('planCopyLastBtn').addEventListener('click', async function(){
-    if (!planCurrentDate) { setPlanStatus('Pick a date first'); return; }
-    if (planDirty && !confirm('Discard unsaved changes and copy from prior date?')) return;
-    setPlanStatus('Finding prior date…');
-    const allDates = await fetchPlanDates();
-    const prior = (allDates || []).find(function(d){ return d < planCurrentDate; });
-    if (!prior) { setPlanStatus('No previous data to copy'); return; }
-    if (!confirm('Copy plan from ' + prior + ' into ' + planCurrentDate + '? This will overwrite current rows.')) return;
-    const priorRows = await fetchPlanData(prior);
-    // Match prior rows to the current roster by rosterId (the stable identity),
-    // so a roster change or a rename never copies one person's plan onto
-    // another person. The account name is only a legacy fallback for rows
-    // written before the rosterId column existed.
-    const byId = {};
-    const byAccountLc = {};
-    (priorRows || []).forEach(function(r){
-      const rid = String(r.rosterId || '').trim();
-      const acct = String(r.account == null ? '' : r.account).trim();
-      if (rid && !byId[rid]) byId[rid] = r;
-      if (acct) {
-        const lc = acct.toLowerCase();
-        if (!byAccountLc[lc]) byAccountLc[lc] = r;
-      }
-    });
-    let copied = 0;
-    for (const rid of planRowOrder) {
-      const cur = planRows.get(rid);
-      if (!cur) continue;
-      const acct = String(cur.account || '').trim();
-      const src = byId[rid] || (acct ? byAccountLc[acct.toLowerCase()] : null);
-      if (!src) continue;
-      const base = planRosterById.get(rid) || {};
-      planRows.set(rid, {
-        rosterId:          rid,
-        account:           src.account           != null && String(src.account).trim() ? String(src.account) : (cur.account || base.account || ''),
-        subcon:            canonicalSubcontKey(src.subcon) || String(src.subcon  || cur.subcon  || base.subcon  || ''),
-        teamType:          src.teamType          != null ? String(src.teamType)          : (cur.teamType|| base.teamType|| ''),
-        resourceRemark:    src.resourceRemark    != null ? String(src.resourceRemark)    : (cur.resourceRemark || base.resourceRemark || ''),
-        duId:              src.duId              != null ? String(src.duId)              : '',
-        siteName:          src.siteName          != null ? String(src.siteName)          : '',
-        activityRemark:    src.activityRemark    != null ? String(src.activityRemark)    : '',
-        dailyPlanActivity: src.dailyPlanActivity != null ? String(src.dailyPlanActivity) : '',
-        result:            src.result            != null ? String(src.result)            : ''
-      });
-      copied++;
-    }
-    if (copied === 0) {
-      setPlanStatus('No matching rows to copy from ' + prior);
-      return;
-    }
-    planDirty = true;
-    _applySaveButtonState();
-    setPlanStatus('Copied ' + copied + ' row(s) from ' + prior + ' (unsaved)');
-    // Re-render so the inputs reflect the new planRows.
-    const container = document.getElementById('dashPlan');
-    if (container) {
-      container.innerHTML = _planTableHtml();
-      clearPlanSelection();
-      _wirePlanTable(container);
-      _wirePlanSortHeaders(container);
-      _wirePlanResultRefresh(container);
-      // Recalculate planWrap top so the header stays visible on narrow viewports.
-      const pb = document.getElementById('dashPlanBar');
-      const pw = document.getElementById('planWrap');
-      if (pb && pw) pw.style.top = pb.offsetHeight + 'px';
-    }
   });
 
   // ----- Export the plan to Excel (.xlsx) -----
